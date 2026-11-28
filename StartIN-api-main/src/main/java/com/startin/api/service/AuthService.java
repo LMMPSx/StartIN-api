@@ -5,16 +5,17 @@ import com.startin.api.dto.auth.LoginRequestDTO;
 import com.startin.api.dto.auth.PasswordResetRequestDTO;
 import com.startin.api.dto.auth.SignupRequestDTO;
 import com.startin.api.model.Company;
+import com.startin.api.model.Opportunity;
+import com.startin.api.model.ServiceConnection;
 import com.startin.api.model.StartupProfile;
 import com.startin.api.model.User;
 import com.startin.api.model.enums.CompanyType;
 import com.startin.api.model.enums.UserRole;
-import com.startin.api.repository.CompanyRepository;
-import com.startin.api.repository.StartupProfileRepository;
-import com.startin.api.repository.UserRepository;
+import com.startin.api.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,17 +26,29 @@ public class AuthService {
     private final UserRepository userRepository;
     private final StartupProfileRepository startupProfileRepository;
     private final CompanyRepository companyRepository;
-    private final com.startin.api.repository.ServiceProviderRepository providerRepository;
+    private final ServiceProviderRepository providerRepository;
+    private final MatchResultRepository matchResultRepository;
+    private final ServiceConnectionRepository connectionRepository;
+    private final OpportunityRepository opportunityRepository;
+    private final ProviderSavedStartupRepository savedStartupRepository;
 
     public AuthService(
             UserRepository userRepository,
             StartupProfileRepository startupProfileRepository,
             CompanyRepository companyRepository,
-            com.startin.api.repository.ServiceProviderRepository providerRepository) {
+            ServiceProviderRepository providerRepository,
+            MatchResultRepository matchResultRepository,
+            ServiceConnectionRepository connectionRepository,
+            OpportunityRepository opportunityRepository,
+            ProviderSavedStartupRepository savedStartupRepository) {
         this.userRepository = userRepository;
         this.startupProfileRepository = startupProfileRepository;
         this.companyRepository = companyRepository;
         this.providerRepository = providerRepository;
+        this.matchResultRepository = matchResultRepository;
+        this.connectionRepository = connectionRepository;
+        this.opportunityRepository = opportunityRepository;
+        this.savedStartupRepository = savedStartupRepository;
     }
 
     public static boolean isValidCnpj(String raw) {
@@ -379,11 +392,33 @@ public class AuthService {
 
     @Transactional
     public boolean deleteUserAccount(Long userId) {
-        if (!userRepository.existsById(userId)) {
+        if (userId == null || !userRepository.existsById(userId)) {
             return false;
         }
-        startupProfileRepository.findByUserId(userId).ifPresent(startupProfileRepository::delete);
-        companyRepository.findByUserId(userId).ifPresent(companyRepository::delete);
+        startupProfileRepository.findByUserId(userId).ifPresent(st -> {
+            matchResultRepository.deleteByStartupProfileId(st.getId());
+            savedStartupRepository.deleteByStartupId(st.getId());
+            List<ServiceConnection> conns = connectionRepository.findByStartupIdOrderByIdDesc(st.getId());
+            if (!conns.isEmpty()) connectionRepository.deleteAll(conns);
+            for (Opportunity opp : opportunityRepository.findByStartupIdOrderByIdDesc(st.getId())) {
+                matchResultRepository.deleteByOpportunityId(opp.getId());
+                opportunityRepository.deleteById(opp.getId());
+            }
+            startupProfileRepository.delete(st);
+        });
+        companyRepository.findByUserId(userId).ifPresent(co -> {
+            for (Opportunity opp : opportunityRepository.findByCompanyIdOrderByIdDesc(co.getId())) {
+                matchResultRepository.deleteByOpportunityId(opp.getId());
+                opportunityRepository.deleteById(opp.getId());
+            }
+            companyRepository.delete(co);
+        });
+        providerRepository.findByUserId(userId).ifPresent(pr -> {
+            savedStartupRepository.deleteByProviderId(pr.getId());
+            List<ServiceConnection> conns = connectionRepository.findByProviderIdOrderByIdDesc(pr.getId());
+            if (!conns.isEmpty()) connectionRepository.deleteAll(conns);
+            providerRepository.delete(pr);
+        });
         userRepository.deleteById(userId);
         return true;
     }

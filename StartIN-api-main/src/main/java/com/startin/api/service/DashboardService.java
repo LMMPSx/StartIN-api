@@ -76,6 +76,7 @@ public class DashboardService {
         summary.setGreeting("Olá, " + name + " 👋");
 
         List<Opportunity> allOpportunities = opportunityRepository.findAll().stream()
+                .filter(OpportunityService::isOpportunityActive)
                 .filter(o -> MatchService.isOpportunityCompatibleWithStage(o, stage))
                 .toList();
 
@@ -84,6 +85,7 @@ public class DashboardService {
                 : List.of();
 
         List<MatchResult> userMatches = allUserMatches.stream()
+                .filter(m -> OpportunityService.isOpportunityActive(m.getOpportunity()))
                 .filter(m -> MatchService.isOpportunityCompatibleWithStage(m.getOpportunity(), stage))
                 .toList();
 

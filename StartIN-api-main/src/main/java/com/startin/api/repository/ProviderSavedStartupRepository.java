@@ -15,4 +15,8 @@ public interface ProviderSavedStartupRepository extends JpaRepository<ProviderSa
     Optional<ProviderSavedStartup> findByProviderIdAndStartupId(Long providerId, Long startupId);
 
     long countByProviderId(Long providerId);
+
+    void deleteByProviderId(Long providerId);
+
+    void deleteByStartupId(Long startupId);
 }

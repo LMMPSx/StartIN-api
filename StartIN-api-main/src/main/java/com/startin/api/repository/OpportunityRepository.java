@@ -24,6 +24,10 @@ public interface OpportunityRepository extends JpaRepository<Opportunity, Long> 
 
     List<Opportunity> findByStartupIdOrderByIdDesc(Long startupId);
 
+    long countByType(OpportunityType type);
+
+    long countByTypeNot(OpportunityType type);
+
     @Query("SELECT o FROM Opportunity o WHERE " +
            "LOWER(o.title) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
            "LOWER(o.shortDescription) LIKE LOWER(CONCAT('%', :query, '%')) OR " +

@@ -52,14 +52,16 @@
             <version>${springdoc.version}</version>
         </dependency>
 
-        <!-- Testes (disponível em todos os escopos para evitar falha de compilação na IDE) -->
+        <!-- Testes (escopo test para não inflar o JAR de produção no Railway) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-api</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

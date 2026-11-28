@@ -84,10 +84,16 @@ public class MatchService {
 
         List<Opportunity> existingOpps = new ArrayList<>(opportunityRepository.findAll());
 
-        // 1. Salvar oportunidades raspadas no JSON
+        // 1. Salvar oportunidades raspadas no JSON (somente com prazo ativo)
         if (payload.getScrapedOpportunities() != null) {
             for (AiDailySyncPayloadDTO.ScrapedOpportunityDTO scraped : payload.getScrapedOpportunities()) {
                 if (scraped.getTitle() == null || scraped.getTitle().isBlank()) {
+                    continue;
+                }
+                String meta = scraped.getMeta() != null && !scraped.getMeta().isBlank()
+                        ? scraped.getMeta()
+                        : (scraped.getDeadline() != null && !scraped.getDeadline().isBlank() ? scraped.getDeadline() : "Inscrições abertas · Brasil");
+                if (OpportunityService.isDeadlineExpired(meta, scraped.getTitle(), null)) {
                     continue;
                 }
                 Opportunity found = existingOpps.stream()
@@ -106,9 +112,6 @@ public class MatchService {
                     newOpp.setDescription(desc != null ? desc : "Oportunidade capturada na rotina diária das 08:00.");
                     newOpp.setShortDescription(desc != null && desc.length() > 110 ? desc.substring(0, 110) + "..." : desc);
                     newOpp.setMatchScore(90);
-                    String meta = scraped.getMeta() != null && !scraped.getMeta().isBlank()
-                            ? scraped.getMeta()
-                            : (scraped.getDeadline() != null && !scraped.getDeadline().isBlank() ? scraped.getDeadline() : "Inscrições abertas · Brasil");
                     newOpp.setMetaInfo(meta);
                     newOpp.setTags(scraped.getTags() != null && !scraped.getTags().isBlank() ? scraped.getTags() : "Web • Edital Real • IA");
                     newOpp.setExternalUrl(scraped.getExternalUrl() != null ? scraped.getExternalUrl() : scraped.getUrl());
@@ -121,6 +124,12 @@ public class MatchService {
                     existingOpps.add(newOpp);
                     savedOppsCount++;
                 } else {
+                    boolean modified = false;
+                    if (!meta.equals(found.getMetaInfo()) && !OpportunityService.isDeadlineExpired(meta, found.getTitle(), null)) {
+                        found.setMetaInfo(meta);
+                        found.setStatus(OpportunityStatus.PUBLICADA);
+                        modified = true;
+                    }
                     String candidateUrl = scraped.getExternalUrl() != null && !scraped.getExternalUrl().isBlank()
                             ? scraped.getExternalUrl().trim()
                             : (scraped.getUrl() != null ? scraped.getUrl().trim() : "");
@@ -136,8 +145,11 @@ public class MatchService {
                                 || (curLow.contains("capitaai.com.br/captacao/") && (candLow.contains(".pdf") || !candLow.contains("capitaai.com.br/captacao/")));
                         if (shouldUpgradeUrl) {
                             found.setExternalUrl(candidateUrl);
-                            opportunityRepository.save(found);
+                            modified = true;
                         }
+                    }
+                    if (modified) {
+                        opportunityRepository.save(found);
                     }
                 }
             }
@@ -217,6 +229,7 @@ public class MatchService {
         List<Opportunity> allOpps = opportunityRepository.findAll();
 
         long compatibleExisting = existing.stream()
+                .filter(m -> OpportunityService.isOpportunityActive(m.getOpportunity()))
                 .filter(m -> isOpportunityCompatibleWithStage(m.getOpportunity(), profile.getCurrentStage()))
                 .count();
         boolean hasLegacyUnauditedRows = existing.stream()
@@ -225,10 +238,10 @@ public class MatchService {
         // Recalcula utilizando o JSON ativo da IA apenas quando o perfil ainda não possui matches compatíveis
         // ou possui registros legados não auditados (nunca re-raspa a web a cada acesso ao Para Você)
         if (existing.isEmpty() || compatibleExisting == 0 || hasLegacyUnauditedRows) {
-            return recalculateMatches(profile.getId(), existing.isEmpty());
+            return recalculateMatches(profile.getId(), existing.isEmpty() || compatibleExisting == 0);
         }
 
-        // Calcula incrementalmente apenas oportunidades recém-publicadas que ainda não possuem MatchResult salvo
+        // Calcula incrementalmente apenas oportunidades ativas recém-publicadas que ainda não possuem MatchResult salvo
         Set<Long> matchedOppIds = new HashSet<>();
         for (MatchResult mr : existing) {
             if (mr.getOpportunity() != null && mr.getOpportunity().getId() != null) {
@@ -237,6 +250,7 @@ public class MatchService {
         }
         List<Opportunity> missingCompatibleOpps = allOpps.stream()
                 .filter(o -> o.getId() != null && !matchedOppIds.contains(o.getId()))
+                .filter(OpportunityService::isOpportunityActive)
                 .filter(o -> isOpportunityCompatibleWithStage(o, profile.getCurrentStage()))
                 .toList();
 
@@ -253,6 +267,7 @@ public class MatchService {
         }
 
         return existing.stream()
+                .filter(m -> OpportunityService.isOpportunityActive(m.getOpportunity()))
                 .filter(m -> isOpportunityCompatibleWithStage(m.getOpportunity(), profile.getCurrentStage()))
                 .map(MatchResultDTO::fromEntity)
                 .toList();
@@ -277,6 +292,7 @@ public class MatchService {
 
         List<Opportunity> opportunities = new ArrayList<>(
                 opportunityRepository.findAll().stream()
+                        .filter(OpportunityService::isOpportunityActive)
                         .filter(o -> isOpportunityCompatibleWithStage(o, profile.getCurrentStage()))
                         .toList()
         );
@@ -340,6 +356,12 @@ public class MatchService {
             }
 
             if (matchedOpp == null && item.getOpportunityTitle() != null && !item.getOpportunityTitle().isBlank()) {
+                String candidateMeta = item.getOpportunityMeta() != null && !item.getOpportunityMeta().isBlank()
+                        ? item.getOpportunityMeta()
+                        : "Inscrições abertas · Brasil · Remoto";
+                if (OpportunityService.isDeadlineExpired(candidateMeta, item.getOpportunityTitle(), null)) {
+                    continue;
+                }
                 Opportunity newWebOpp = new Opportunity();
                 OpportunityType oppType = OpportunityType.fromString(
                         item.getOpportunityType() != null ? item.getOpportunityType() : "EDITAL"
@@ -352,9 +374,7 @@ public class MatchService {
                 newWebOpp.setDescription(desc);
                 newWebOpp.setShortDescription(desc != null && desc.length() > 110 ? desc.substring(0, 110) + "..." : desc);
                 newWebOpp.setMatchScore(item.getMatchScore() != null ? item.getMatchScore() : 88);
-                newWebOpp.setMetaInfo(item.getOpportunityMeta() != null && !item.getOpportunityMeta().isBlank()
-                        ? item.getOpportunityMeta()
-                        : "Inscrições abertas · Brasil · Remoto");
+                newWebOpp.setMetaInfo(candidateMeta);
                 newWebOpp.setTags(item.getOpportunityTags() != null && !item.getOpportunityTags().isBlank()
                         ? item.getOpportunityTags()
                         : "setor • tecnologia • objetivo");
@@ -368,7 +388,8 @@ public class MatchService {
                 opportunities.add(matchedOpp);
             }
 
-            if (matchedOpp != null && isOpportunityCompatibleWithStage(matchedOpp, profile.getCurrentStage())) {
+            if (matchedOpp != null && OpportunityService.isOpportunityActive(matchedOpp)
+                    && isOpportunityCompatibleWithStage(matchedOpp, profile.getCurrentStage())) {
                 Optional<MatchResult> existing = matchResultRepository.findByStartupProfileIdAndOpportunityId(profile.getId(), matchedOpp.getId());
                 if (existing.isEmpty()) {
                     newlyCreatedInThisRun++;
@@ -418,17 +439,12 @@ public class MatchService {
 
     @Transactional
     public MatchResultDTO updateStatus(Long matchId, String newStatus) {
-        Optional<MatchResult> byMatchId = matchResultRepository.findById(matchId);
-        MatchResult match = byMatchId.orElseGet(() ->
-                matchResultRepository.findAll().stream()
-                        .filter(m -> m.getOpportunity() != null && Objects.equals(m.getOpportunity().getId(), matchId))
-                        .findFirst()
-                        .orElseThrow(() -> new IllegalArgumentException("Match não encontrado: " + matchId))
-        );
+        MatchResult match = matchResultRepository.findById(matchId)
+                .or(() -> matchResultRepository.findFirstByOpportunityId(matchId))
+                .orElseThrow(() -> new IllegalArgumentException("Match não encontrado: " + matchId));
 
         match.setStatus(MatchStatus.fromString(newStatus));
-        MatchResult saved = matchResultRepository.save(match);
-        return MatchResultDTO.fromEntity(saved);
+        return MatchResultDTO.fromEntity(matchResultRepository.save(match));
     }
 
     @Transactional

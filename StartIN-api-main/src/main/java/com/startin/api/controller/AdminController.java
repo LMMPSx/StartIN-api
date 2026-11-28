@@ -26,6 +26,7 @@ public class AdminController {
     private final OpportunityRepository opportunityRepository;
     private final MatchResultRepository matchResultRepository;
     private final ServiceConnectionRepository serviceConnectionRepository;
+    private final ProviderSavedStartupRepository providerSavedStartupRepository;
 
     public AdminController(
             UserRepository userRepository,
@@ -34,7 +35,8 @@ public class AdminController {
             ServiceProviderRepository serviceProviderRepository,
             OpportunityRepository opportunityRepository,
             MatchResultRepository matchResultRepository,
-            ServiceConnectionRepository serviceConnectionRepository) {
+            ServiceConnectionRepository serviceConnectionRepository,
+            ProviderSavedStartupRepository providerSavedStartupRepository) {
         this.userRepository = userRepository;
         this.startupProfileRepository = startupProfileRepository;
         this.companyRepository = companyRepository;
@@ -42,31 +44,29 @@ public class AdminController {
         this.opportunityRepository = opportunityRepository;
         this.matchResultRepository = matchResultRepository;
         this.serviceConnectionRepository = serviceConnectionRepository;
+        this.providerSavedStartupRepository = providerSavedStartupRepository;
     }
 
     @GetMapping("/overview")
     @Operation(summary = "Resumo geral do sistema para o moderador/administrador")
     public ResponseEntity<Map<String, Object>> getOverview() {
-        List<User> users = userRepository.findAll();
-        List<Opportunity> opportunities = opportunityRepository.findAll();
-        long startupsCount = users.stream().filter(u -> u.getRole() == UserRole.STARTUP || u.getRole() == UserRole.USER).count();
-        long companiesCount = users.stream().filter(u -> u.getRole() == UserRole.COMPANY).count();
-        long providersCount = users.stream().filter(u -> u.getRole() == UserRole.PROVIDER).count();
-        long proUsersCount = users.stream().filter(u -> "PRO".equalsIgnoreCase(u.getPlan())).count();
-        long freeUsersCount = users.size() - proUsersCount;
-
-        long companyOpps = opportunities.stream().filter(o -> o.getCompany() != null || o.getType() != OpportunityType.SERVICO).count();
-        long startupOpps = opportunities.stream().filter(o -> o.getStartup() != null || o.getType() == OpportunityType.SERVICO).count();
+        long totalUsers = userRepository.count();
+        long startupsCount = userRepository.countByRole(UserRole.STARTUP) + userRepository.countByRole(UserRole.USER);
+        long companiesCount = userRepository.countByRole(UserRole.COMPANY);
+        long providersCount = userRepository.countByRole(UserRole.PROVIDER);
+        long proUsersCount = userRepository.countByPlanIgnoreCase("PRO");
+        long totalOpps = opportunityRepository.count();
+        long startupOpps = opportunityRepository.countByType(OpportunityType.SERVICO);
 
         Map<String, Object> res = new LinkedHashMap<>();
-        res.put("totalUsers", users.size());
+        res.put("totalUsers", totalUsers);
         res.put("startupsCount", startupsCount);
         res.put("companiesCount", companiesCount);
         res.put("providersCount", providersCount);
         res.put("proUsersCount", proUsersCount);
-        res.put("freeUsersCount", freeUsersCount);
-        res.put("totalOpportunities", opportunities.size());
-        res.put("companyOpportunitiesCount", companyOpps);
+        res.put("freeUsersCount", Math.max(0L, totalUsers - proUsersCount));
+        res.put("totalOpportunities", totalOpps);
+        res.put("companyOpportunitiesCount", Math.max(0L, totalOpps - startupOpps));
         res.put("startupOpportunitiesCount", startupOpps);
         res.put("totalMatches", matchResultRepository.count());
         res.put("totalConnections", serviceConnectionRepository.count());
@@ -255,6 +255,7 @@ public class AdminController {
             List<ServiceConnection> conns = serviceConnectionRepository.findByStartupIdOrderByIdDesc(st.getId());
             if (!conns.isEmpty()) serviceConnectionRepository.deleteAll(conns);
 
+            providerSavedStartupRepository.deleteByStartupId(st.getId());
             List<Opportunity> stOpps = opportunityRepository.findByStartupIdOrderByIdDesc(st.getId());
             for (Opportunity opp : stOpps) {
                 deleteOpportunityCleanly(opp.getId());
@@ -271,6 +272,7 @@ public class AdminController {
         });
 
         serviceProviderRepository.findByUserId(id).ifPresent(pr -> {
+            providerSavedStartupRepository.deleteByProviderId(pr.getId());
             List<ServiceConnection> conns = serviceConnectionRepository.findByProviderIdOrderByIdDesc(pr.getId());
             if (!conns.isEmpty()) serviceConnectionRepository.deleteAll(conns);
             serviceProviderRepository.delete(pr);
@@ -410,12 +412,7 @@ public class AdminController {
     }
 
     private void deleteOpportunityCleanly(Long oppId) {
-        List<MatchResult> matches = matchResultRepository.findAll().stream()
-                .filter(m -> m.getOpportunity() != null && Objects.equals(m.getOpportunity().getId(), oppId))
-                .toList();
-        if (!matches.isEmpty()) {
-            matchResultRepository.deleteAll(matches);
-        }
+        matchResultRepository.deleteByOpportunityId(oppId);
         opportunityRepository.deleteById(oppId);
     }
 }

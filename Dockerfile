@@ -8,12 +8,12 @@ RUN mvn -B -q dependency:go-offline
 COPY StartIN-api-main/src ./src
 RUN mvn -B -q clean package -DskipTests
 
-# ---------- Etapa 2: imagem final enxuta (somente JRE) ----------
-FROM eclipse-temurin:21-jre
+# ---------- Etapa 2: imagem final enxuta (Alpine JRE) ----------
+FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 ENV TZ=America/Sao_Paulo
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Duser.timezone=America/Sao_Paulo -Dfile.encoding=UTF-8"
+ENV JAVA_OPTS="-Xms16m -Xmx160m -XX:MaxMetaspaceSize=88m -XX:ReservedCodeCacheSize=32m -Xss256k -XX:+UseSerialGC -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=15 -Duser.timezone=America/Sao_Paulo -Dfile.encoding=UTF-8"
 
 COPY --from=build /app/target/startin-api-1.0.0.jar app.jar
 

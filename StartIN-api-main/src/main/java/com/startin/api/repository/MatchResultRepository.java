@@ -19,5 +19,13 @@ public interface MatchResultRepository extends JpaRepository<MatchResult, Long> 
 
     List<MatchResult> findByOpportunityCompanyIdOrderByMatchScoreDesc(Long companyId);
 
+    List<MatchResult> findByOpportunityId(Long opportunityId);
+
+    Optional<MatchResult> findFirstByOpportunityId(Long opportunityId);
+
+    void deleteByOpportunityId(Long opportunityId);
+
+    void deleteByStartupProfileId(Long startupId);
+
     long countByStartupProfileIdAndStatus(Long startupId, MatchStatus status);
 }
