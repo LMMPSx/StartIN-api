@@ -20,6 +20,8 @@ public interface OpportunityRepository extends JpaRepository<Opportunity, Long> 
 
     List<Opportunity> findByStatus(OpportunityStatus status);
 
+    List<Opportunity> findByStatusNot(OpportunityStatus status);
+
     List<Opportunity> findByCompanyIdOrderByIdDesc(Long companyId);
 
     List<Opportunity> findByStartupIdOrderByIdDesc(Long startupId);

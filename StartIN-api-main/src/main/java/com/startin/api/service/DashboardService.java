@@ -8,6 +8,7 @@ import com.startin.api.model.Notification;
 import com.startin.api.model.Opportunity;
 import com.startin.api.model.StartupProfile;
 import com.startin.api.model.enums.MatchStatus;
+import com.startin.api.model.enums.OpportunityStatus;
 import com.startin.api.repository.CompanyRepository;
 import com.startin.api.repository.MatchResultRepository;
 import com.startin.api.repository.NotificationRepository;
@@ -63,7 +64,7 @@ public class DashboardService {
             }
         }
         if (profile == null && startupId == null && userId == null) {
-            profile = startupProfileRepository.findAll().stream().findFirst().orElse(null);
+            profile = startupProfileRepository.findFirstByOrderByIdAsc().orElse(null);
         }
 
         String name = (profile != null && profile.getName() != null && !profile.getName().isBlank())
@@ -75,7 +76,7 @@ public class DashboardService {
         summary.setStartupName(name);
         summary.setGreeting("Olá, " + name + " 👋");
 
-        List<Opportunity> allOpportunities = opportunityRepository.findAll().stream()
+        List<Opportunity> allOpportunities = opportunityRepository.findByStatusNot(OpportunityStatus.ENCERRADA).stream()
                 .filter(OpportunityService::isOpportunityActive)
                 .filter(o -> MatchService.isOpportunityCompatibleWithStage(o, stage))
                 .toList();
@@ -176,7 +177,7 @@ public class DashboardService {
                     .orElse(null);
         }
         if (company == null && companyId == null) {
-            company = companyRepository.findAll().stream().findFirst().orElse(null);
+            company = companyRepository.findFirstByOrderByIdAsc().orElse(null);
         }
 
         String companyName = (company != null && company.getName() != null && !company.getName().isBlank())

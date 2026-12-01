@@ -82,7 +82,7 @@ public class StartupProfileService {
     public StartupProfileDTO updatePreferences(Long id, MatchingPreferencesDTO prefs) {
         StartupProfile profile = startupProfileRepository.findById(id)
                 .or(() -> startupProfileRepository.findByUserId(id))
-                .orElseGet(() -> startupProfileRepository.findAll().stream().findFirst()
+                .orElseGet(() -> startupProfileRepository.findFirstByOrderByIdAsc()
                         .orElseThrow(() -> new IllegalArgumentException("Perfil de startup não encontrado: " + id)));
 
         if (prefs.getAreasOfInterest() != null) {

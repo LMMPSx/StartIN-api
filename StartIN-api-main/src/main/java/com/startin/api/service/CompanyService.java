@@ -86,7 +86,7 @@ public class CompanyService {
                         Optional<Company> byUser = companyRepository.findByUserId(dto.getUserId());
                         if (byUser.isPresent()) return byUser.get();
                     }
-                    return companyRepository.findAll().stream().findFirst().orElseGet(() -> {
+                    return companyRepository.findFirstByOrderByIdAsc().orElseGet(() -> {
                         Company c = new Company();
                         c.setName("Minha Empresa");
                         c.setType(CompanyType.EMPRESA);

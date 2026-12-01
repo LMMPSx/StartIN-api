@@ -50,6 +50,56 @@ public class AiIntegrationService {
                 .build();
     }
 
+    // ---------------------------------------------------------------------------------
+    // Cache curto em memória para os cálculos de match (empresa/startup/prestador).
+    // Evita chamar a IA na Vercel a cada navegação quando os dados enviados não mudaram.
+    // ---------------------------------------------------------------------------------
+    private static final long MATCH_CACHE_TTL_MS = 15L * 60 * 1000;
+    private static final int MATCH_CACHE_MAX_ENTRIES = 24;
+    private static final com.fasterxml.jackson.databind.ObjectMapper CACHE_KEY_MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                    .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+    private record CachedMatchResponse(long createdAt, ResponseEntity<Map> response) {}
+    private final Map<String, CachedMatchResponse> matchResponseCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String sha256Hex(byte[] bytes) throws java.security.NoSuchAlgorithmException {
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            sb.append(Character.forDigit((b >>> 4) & 0xF, 16));
+            sb.append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
+
+    @SuppressWarnings("rawtypes")
+    private ResponseEntity<Map> cachedMatchPost(String url, HttpEntity<Map<String, Object>> entity) {
+        String key = null;
+        try {
+            key = url + "#" + sha256Hex(CACHE_KEY_MAPPER.writeValueAsBytes(entity.getBody()));
+        } catch (Exception ignored) {
+            // Sem chave de cache: segue para a chamada direta
+        }
+        long now = System.currentTimeMillis();
+        if (key != null) {
+            CachedMatchResponse cached = matchResponseCache.get(key);
+            if (cached != null && now - cached.createdAt() < MATCH_CACHE_TTL_MS) {
+                return cached.response();
+            }
+        }
+        ResponseEntity<Map> response = restTemplate.postForEntity(url, entity, Map.class);
+        if (key != null && response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+            if (matchResponseCache.size() >= MATCH_CACHE_MAX_ENTRIES) {
+                matchResponseCache.entrySet().removeIf(e -> now - e.getValue().createdAt() >= MATCH_CACHE_TTL_MS);
+                if (matchResponseCache.size() >= MATCH_CACHE_MAX_ENTRIES) {
+                    matchResponseCache.clear();
+                }
+            }
+            matchResponseCache.put(key, new CachedMatchResponse(now, response));
+        }
+        return response;
+    }
+
     /**
      * Verifica se o microserviço de IA Python está online e operante.
      */
@@ -1292,7 +1342,7 @@ public class AiIntegrationService {
             headers.setContentType(MediaType.APPLICATION_JSON);
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
             String url = aiBaseUrl + "/api/ai/match-startups";
-            ResponseEntity<Map> response = restTemplate.postForEntity(url, entity, Map.class);
+            ResponseEntity<Map> response = cachedMatchPost(url, entity);
             if (response.getBody() != null && response.getBody().get("matches") instanceof List<?> rawList && !rawList.isEmpty()) {
                 return (List<Map<String, Object>>) rawList;
             }
@@ -1319,7 +1369,7 @@ public class AiIntegrationService {
             headers.setContentType(MediaType.APPLICATION_JSON);
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
             String url = aiBaseUrl + "/api/ai/match-companies";
-            ResponseEntity<Map> response = restTemplate.postForEntity(url, entity, Map.class);
+            ResponseEntity<Map> response = cachedMatchPost(url, entity);
             if (response.getBody() != null && response.getBody().get("matches") instanceof List<?> rawList && !rawList.isEmpty()) {
                 return (List<Map<String, Object>>) rawList;
             }
@@ -1597,11 +1647,7 @@ public class AiIntegrationService {
                 headers.setContentType(MediaType.APPLICATION_JSON);
                 HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
 
-                ResponseEntity<Map> resp = restTemplate.postForEntity(
-                        aiBaseUrl + "/api/ai/match-providers",
-                        entity,
-                        Map.class
-                );
+                ResponseEntity<Map> resp = cachedMatchPost(aiBaseUrl + "/api/ai/match-providers", entity);
                 if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
                     Object matchesObj = resp.getBody().get("matches");
                     if (matchesObj instanceof List<?> list) {
@@ -1728,11 +1774,7 @@ public class AiIntegrationService {
                 headers.setContentType(MediaType.APPLICATION_JSON);
                 HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
 
-                ResponseEntity<Map> resp = restTemplate.postForEntity(
-                        aiBaseUrl + "/api/ai/match-provider-startups",
-                        entity,
-                        Map.class
-                );
+                ResponseEntity<Map> resp = cachedMatchPost(aiBaseUrl + "/api/ai/match-provider-startups", entity);
                 if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
                     Object matchesObj = resp.getBody().get("matches");
                     if (matchesObj instanceof List<?> list) {
@@ -2004,11 +2046,7 @@ public class AiIntegrationService {
                 headers.setContentType(MediaType.APPLICATION_JSON);
                 HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
 
-                ResponseEntity<Map> resp = restTemplate.postForEntity(
-                        aiBaseUrl + "/api/ai/match-provider-opportunities",
-                        entity,
-                        Map.class
-                );
+                ResponseEntity<Map> resp = cachedMatchPost(aiBaseUrl + "/api/ai/match-provider-opportunities", entity);
                 if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
                     Object matchesObj = resp.getBody().get("matches");
                     if (matchesObj instanceof List<?> list) {

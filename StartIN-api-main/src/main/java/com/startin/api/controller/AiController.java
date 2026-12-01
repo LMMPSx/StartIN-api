@@ -62,7 +62,7 @@ public class AiController {
                 provider = serviceProviderRepository.findByUserId(request.getUserId()).orElse(null);
             }
             if (provider == null) {
-                provider = serviceProviderRepository.findAll().stream().findFirst().orElse(null);
+                provider = serviceProviderRepository.findFirstByOrderByIdAsc().orElse(null);
             }
         }
 
@@ -82,7 +82,7 @@ public class AiController {
                 profile = startupProfileRepository.findByUserId(request.getUserId()).orElse(null);
             }
             if (profile == null) {
-                profile = startupProfileRepository.findAll().stream().findFirst().orElse(null);
+                profile = startupProfileRepository.findFirstByOrderByIdAsc().orElse(null);
             }
         }
 

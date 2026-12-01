@@ -28,7 +28,9 @@ public class NotificationService {
             Long providerId) {
 
         String normRole = role != null ? role.trim().toUpperCase() : "STARTUP";
-        List<Notification> all = notificationRepository.findAllByOrderByCreatedAtDesc();
+        List<Notification> all = (role != null && !role.isBlank())
+                ? notificationRepository.findByRecipientRoleIgnoreCaseOrderByCreatedAtDesc(normRole)
+                : notificationRepository.findAllByOrderByCreatedAtDesc();
 
         List<Notification> profileFiltered = all.stream()
                 .filter(n -> matchesProfile(n, normRole, userId, startupId, companyId, providerId))
@@ -70,16 +72,24 @@ public class NotificationService {
 
     @Transactional
     public void markAllAsRead(String role, Long userId, Long startupId, Long companyId, Long providerId) {
-        boolean hasProfileFilter = (role != null && !role.isBlank()) || userId != null || startupId != null || companyId != null || providerId != null;
-        String normRole = role != null ? role.trim().toUpperCase() : "STARTUP";
+        boolean hasRole = role != null && !role.isBlank();
+        boolean hasProfileFilter = hasRole || userId != null || startupId != null || companyId != null || providerId != null;
+        String normRole = hasRole ? role.trim().toUpperCase() : "STARTUP";
 
-        List<Notification> list = notificationRepository.findAll();
+        List<Notification> list = hasRole
+                ? notificationRepository.findByRecipientRoleIgnoreCaseOrderByCreatedAtDesc(normRole)
+                : notificationRepository.findAll();
+        List<Notification> modified = new java.util.ArrayList<>();
         for (Notification n : list) {
-            if (!hasProfileFilter || matchesProfile(n, normRole, userId, startupId, companyId, providerId)) {
+            if (!Boolean.TRUE.equals(n.getReadStatus())
+                    && (!hasProfileFilter || matchesProfile(n, normRole, userId, startupId, companyId, providerId))) {
                 n.setReadStatus(true);
+                modified.add(n);
             }
         }
-        notificationRepository.saveAll(list);
+        if (!modified.isEmpty()) {
+            notificationRepository.saveAll(modified);
+        }
     }
 
     @Transactional

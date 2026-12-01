@@ -10,4 +10,5 @@ import java.util.Optional;
 public interface StartupProfileRepository extends JpaRepository<StartupProfile, Long> {
     Optional<StartupProfile> findByUserId(Long userId);
     Optional<StartupProfile> findByName(String name);
+    Optional<StartupProfile> findFirstByOrderByIdAsc();
 }

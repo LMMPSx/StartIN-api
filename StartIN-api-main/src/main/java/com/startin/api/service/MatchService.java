@@ -39,6 +39,31 @@ public class MatchService {
     private final AiIntegrationService aiIntegrationService;
     private final OpportunityService opportunityService;
 
+    /**
+     * Evita reconsultar a IA a cada acesso para o mesmo conjunto de oportunidades sem match.
+     * Chave: id do perfil; valor: [hash do conjunto de oportunidades pendentes, epoch millis da tentativa].
+     */
+    private static final long INCREMENTAL_AI_COOLDOWN_MS = 6L * 60 * 60 * 1000;
+    private static final int INCREMENTAL_AI_CACHE_MAX = 500;
+    private final Map<Long, long[]> incrementalAiAttempts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean shouldAttemptIncrementalAi(Long profileId, List<Opportunity> pending) {
+        long fingerprint = 1L;
+        for (Opportunity o : pending) {
+            fingerprint = 31L * fingerprint + (o.getId() == null ? 0L : o.getId());
+        }
+        long now = System.currentTimeMillis();
+        long[] last = incrementalAiAttempts.get(profileId);
+        if (last != null && last[0] == fingerprint && now - last[1] < INCREMENTAL_AI_COOLDOWN_MS) {
+            return false;
+        }
+        if (incrementalAiAttempts.size() >= INCREMENTAL_AI_CACHE_MAX) {
+            incrementalAiAttempts.clear();
+        }
+        incrementalAiAttempts.put(profileId, new long[]{fingerprint, now});
+        return true;
+    }
+
     public MatchService(
             MatchResultRepository matchResultRepository,
             StartupProfileRepository startupProfileRepository,
@@ -226,7 +251,7 @@ public class MatchService {
         opportunityService.ensurePortalOpportunitiesSynced();
 
         List<MatchResult> existing = matchResultRepository.findByStartupProfileIdOrderByMatchScoreDesc(profile.getId());
-        List<Opportunity> allOpps = opportunityRepository.findAll();
+        List<Opportunity> allOpps = opportunityRepository.findByStatusNot(OpportunityStatus.ENCERRADA);
 
         long compatibleExisting = existing.stream()
                 .filter(m -> OpportunityService.isOpportunityActive(m.getOpportunity()))
@@ -254,7 +279,7 @@ public class MatchService {
                 .filter(o -> isOpportunityCompatibleWithStage(o, profile.getCurrentStage()))
                 .toList();
 
-        if (!missingCompatibleOpps.isEmpty()) {
+        if (!missingCompatibleOpps.isEmpty() && shouldAttemptIncrementalAi(profile.getId(), missingCompatibleOpps)) {
             try {
                 AiMatchResponseDTO missingResp = aiIntegrationService.calculateMatches(profile, missingCompatibleOpps, false);
                 if (missingResp != null && missingResp.getMatches() != null && !missingResp.getMatches().isEmpty()) {
@@ -291,7 +316,7 @@ public class MatchService {
         }
 
         List<Opportunity> opportunities = new ArrayList<>(
-                opportunityRepository.findAll().stream()
+                opportunityRepository.findByStatusNot(OpportunityStatus.ENCERRADA).stream()
                         .filter(OpportunityService::isOpportunityActive)
                         .filter(o -> isOpportunityCompatibleWithStage(o, profile.getCurrentStage()))
                         .toList()
@@ -677,7 +702,7 @@ public class MatchService {
             Optional<Company> byUser = companyRepository.findByUserId(companyId);
             if (byUser.isPresent()) return byUser.get();
         }
-        return companyRepository.findAll().stream().findFirst().orElse(null);
+        return companyRepository.findFirstByOrderByIdAsc().orElse(null);
     }
 
     @Transactional
@@ -792,6 +817,6 @@ public class MatchService {
         if ((startupId != null && startupId > 0) || (userId != null && userId > 0)) {
             return null;
         }
-        return startupProfileRepository.findAll().stream().findFirst().orElse(null);
+        return startupProfileRepository.findFirstByOrderByIdAsc().orElse(null);
     }
 }

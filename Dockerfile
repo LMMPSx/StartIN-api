@@ -13,10 +13,10 @@ FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 ENV TZ=America/Sao_Paulo
-ENV JAVA_OPTS="-Xms16m -Xmx160m -XX:MaxMetaspaceSize=88m -XX:ReservedCodeCacheSize=32m -Xss256k -XX:+UseSerialGC -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=15 -Duser.timezone=America/Sao_Paulo -Dfile.encoding=UTF-8"
+ENV JAVA_OPTS="-Xms16m -Xmx160m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=24m -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:ActiveProcessorCount=1 -XX:MaxDirectMemorySize=16m -Xss256k -XX:+UseSerialGC -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=15 -XX:+ExitOnOutOfMemoryError -Djdk.nio.maxCachedBufferSize=262144 -Duser.timezone=America/Sao_Paulo -Dfile.encoding=UTF-8"
 
 COPY --from=build /app/target/startin-api-1.0.0.jar app.jar
 
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Dserver.port=${PORT:-8080} -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Dserver.port=${PORT:-8080} -jar app.jar"]

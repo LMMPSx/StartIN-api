@@ -213,7 +213,7 @@ public class OpportunityService {
         } else if (hasQuery) {
             list = opportunityRepository.search(query);
         } else {
-            list = opportunityRepository.findAll();
+            list = opportunityRepository.findByStatusNot(OpportunityStatus.ENCERRADA);
         }
 
         // Listagem geral (sem dono informado): oculta vencidas/encerradas e restringe SERVICO ao filtro explícito.

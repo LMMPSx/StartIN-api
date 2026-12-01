@@ -10,4 +10,5 @@ import java.util.Optional;
 public interface CompanyRepository extends JpaRepository<Company, Long> {
     Optional<Company> findByName(String name);
     Optional<Company> findByUserId(Long userId);
+    Optional<Company> findFirstByOrderByIdAsc();
 }

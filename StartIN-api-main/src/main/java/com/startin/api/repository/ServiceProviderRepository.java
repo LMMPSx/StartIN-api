@@ -14,6 +14,8 @@ public interface ServiceProviderRepository extends JpaRepository<ServiceProvider
 
     Optional<ServiceProvider> findByUserId(Long userId);
 
+    Optional<ServiceProvider> findFirstByOrderByIdAsc();
+
     List<ServiceProvider> findAllByOrderByMatchScoreDesc();
 
     List<ServiceProvider> findByCategoryIgnoreCase(String category);

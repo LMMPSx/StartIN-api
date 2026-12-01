@@ -11,5 +11,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     List<Notification> findAllByOrderByCreatedAtDesc();
 
+    List<Notification> findByRecipientRoleIgnoreCaseOrderByCreatedAtDesc(String recipientRole);
+
     List<Notification> findByTypeIgnoreCaseOrderByCreatedAtDesc(String type);
 }
